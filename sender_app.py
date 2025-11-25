@@ -11,7 +11,7 @@ import threading
 import time
 from typing import Optional
 
-from audio_utils import MicrophoneCapture
+from audio_utils import MicrophoneCapture, calculate_audio_level
 from network_utils import AudioSender
 from ui_sender import SenderUI
 
@@ -48,14 +48,20 @@ class SenderApp:
         """
         if self.audio_sender:
             self.audio_sender.send_audio(audio_data)
+        
+        # Update audio level meter
+        if self.ui:
+            level = calculate_audio_level(audio_data)
+            self.ui.update_audio_level(level)
     
-    def _start_streaming(self, ip: str, port: int) -> bool:
+    def _start_streaming(self, ip: str, port: int, mic_device_index: Optional[int] = None) -> bool:
         """
         Start audio streaming.
         
         Args:
             ip: Remote IP address
             port: Remote UDP port
+            mic_device_index: Optional microphone device index. None = default device.
             
         Returns:
             True if started successfully, False otherwise
@@ -67,11 +73,12 @@ class SenderApp:
                 logger.error("Failed to create audio sender")
                 return False
             
-            # Create microphone capture
+            # Create microphone capture with selected device
             self.mic_capture = MicrophoneCapture(
                 sample_rate=16000,
                 channels=1,
-                chunk_size=1024
+                chunk_size=1024,
+                input_device_index=mic_device_index
             )
             
             # Start sender
