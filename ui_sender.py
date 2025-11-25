@@ -10,7 +10,7 @@ Provides a simple interface for:
 import tkinter as tk
 from tkinter import ttk, messagebox
 import logging
-from typing import Optional, Callable
+from typing import Optional, Callable, List, Dict
 
 logger = logging.getLogger(__name__)
 
@@ -18,22 +18,23 @@ logger = logging.getLogger(__name__)
 class SenderUI:
     """Tkinter UI for audio sender."""
     
-    def __init__(self, on_start: Callable[[str, int], bool], on_stop: Callable[[], None]):
+    def __init__(self, on_start: Callable[[str, int, Optional[int]], bool], on_stop: Callable[[], None]):
         """
         Initialize sender UI.
         
         Args:
-            on_start: Callback function called when Start is clicked (ip, port) -> bool
+            on_start: Callback function called when Start is clicked (ip, port, mic_device_index) -> bool
             on_stop: Callback function called when Stop is clicked
         """
         self.on_start = on_start
         self.on_stop = on_stop
         self.is_streaming = False
+        self.microphone_devices: List[Dict] = []
         
         # Create main window
         self.root = tk.Tk()
         self.root.title("Voice Bridge - Sender")
-        self.root.geometry("400x250")
+        self.root.geometry("400x320")
         self.root.resizable(False, False)
         
         # Configure style
@@ -41,6 +42,51 @@ class SenderUI:
         style.theme_use('clam')
         
         self._create_widgets()
+    
+    def _load_microphones(self):
+        """Load available microphones into the dropdown."""
+        try:
+            from audio_utils import list_input_devices
+            self.microphone_devices = list_input_devices()
+            
+            if not self.microphone_devices:
+                logger.warning("No microphones found")
+                self.mic_combo['values'] = ["No microphones found"]
+                self.mic_combo.set("No microphones found")
+                self.mic_combo.config(state="disabled")
+                return
+            
+            # Create display names for dropdown
+            device_names = [f"{dev['name']}" for dev in self.microphone_devices]
+            self.mic_combo['values'] = device_names
+            
+            # Set default to first device or "Default"
+            if self.microphone_devices:
+                # Try to find default device
+                default_index = None
+                try:
+                    import pyaudio
+                    audio = pyaudio.PyAudio()
+                    default_info = audio.get_default_input_device_info()
+                    default_index = default_info['index']
+                    audio.terminate()
+                except:
+                    pass
+                
+                if default_index is not None:
+                    for i, dev in enumerate(self.microphone_devices):
+                        if dev['index'] == default_index:
+                            self.mic_combo.current(i)
+                            break
+                    else:
+                        self.mic_combo.current(0)
+                else:
+                    self.mic_combo.current(0)
+        except Exception as e:
+            logger.error(f"Error loading microphones: {e}")
+            self.mic_combo['values'] = ["Error loading microphones"]
+            self.mic_combo.set("Error loading microphones")
+            self.mic_combo.config(state="disabled")
     
     def _create_widgets(self):
         """Create and layout UI widgets."""
@@ -70,6 +116,21 @@ class SenderUI:
         self.port_entry = tk.Entry(port_frame, width=20)
         self.port_entry.pack(side=tk.LEFT, padx=5)
         self.port_entry.insert(0, "5000")  # Default port
+        
+        # Microphone selection
+        mic_frame = tk.Frame(self.root, pady=10)
+        mic_frame.pack(fill=tk.X, padx=20)
+        
+        tk.Label(mic_frame, text="Microphone:", width=15, anchor='w').pack(side=tk.LEFT)
+        self.mic_var = tk.StringVar()
+        self.mic_combo = ttk.Combobox(
+            mic_frame,
+            textvariable=self.mic_var,
+            width=25,
+            state="readonly"
+        )
+        self.mic_combo.pack(side=tk.LEFT, padx=5)
+        self._load_microphones()
         
         # Buttons frame
         button_frame = tk.Frame(self.root, pady=20)
@@ -137,8 +198,17 @@ class SenderUI:
             messagebox.showerror("Error", "Please enter a valid port number (1-65535)")
             return
         
+        # Get selected microphone device index
+        mic_device_index = None
+        selected_mic = self.mic_var.get()
+        if selected_mic and selected_mic not in ["No microphones found", "Error loading microphones"]:
+            for dev in self.microphone_devices:
+                if dev['name'] == selected_mic:
+                    mic_device_index = dev['index']
+                    break
+        
         # Call callback
-        success = self.on_start(ip, port)
+        success = self.on_start(ip, port, mic_device_index)
         
         if success:
             self.is_streaming = True
@@ -146,6 +216,7 @@ class SenderUI:
             self.stop_button.config(state=tk.NORMAL)
             self.ip_entry.config(state=tk.DISABLED)
             self.port_entry.config(state=tk.DISABLED)
+            self.mic_combo.config(state="disabled")
             self.update_status("Status: Streaming...", "green")
         else:
             messagebox.showerror("Error", "Failed to start streaming. Check logs for details.")
@@ -158,6 +229,7 @@ class SenderUI:
         self.stop_button.config(state=tk.DISABLED)
         self.ip_entry.config(state=tk.NORMAL)
         self.port_entry.config(state=tk.NORMAL)
+        self.mic_combo.config(state="readonly")
         self.update_status("Status: Stopped", "gray")
         self.update_stats("")
     

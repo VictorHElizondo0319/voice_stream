@@ -15,6 +15,7 @@ from typing import Optional
 from audio_utils import AudioPlayback, WAVWriter
 from network_utils import AudioReceiver
 from ui_receiver import ReceiverUI
+from virtual_mic_output import VirtualMicrophone, create_virtual_mic
 
 # Configure logging
 logging.basicConfig(
@@ -36,11 +37,13 @@ class ReceiverApp:
         """Initialize receiver application."""
         self.audio_receiver: Optional[AudioReceiver] = None
         self.audio_playback: Optional[AudioPlayback] = None
+        self.virtual_mic: Optional[VirtualMicrophone] = None
         self.wav_writer: Optional[WAVWriter] = None
         self.ui: Optional[ReceiverUI] = None
         self._stats_thread: Optional[threading.Thread] = None
         self._stats_running = False
         self.is_recording = False
+        self.use_virtual_mic = False
     
     def _on_audio_data(self, audio_data: bytes):
         """
@@ -49,36 +52,54 @@ class ReceiverApp:
         Args:
             audio_data: Raw audio bytes received over network
         """
-        # Play audio
-        if self.audio_playback:
+        # Play audio through speakers or virtual mic
+        if self.use_virtual_mic and self.virtual_mic:
+            self.virtual_mic.write_audio(audio_data)
+        elif self.audio_playback:
             self.audio_playback.play_audio(audio_data)
         
         # Write to WAV file if recording
         if self.is_recording and self.wav_writer:
             self.wav_writer.write(audio_data)
     
-    def _start_receiving(self, port: int, record: bool) -> bool:
+    def _start_receiving(self, port: int, record: bool, use_virtual_mic: bool = False) -> bool:
         """
         Start receiving audio.
         
         Args:
             port: UDP port to listen on
             record: Whether to record audio to WAV file
+            use_virtual_mic: Whether to use virtual microphone instead of speakers
             
         Returns:
             True if started successfully, False otherwise
         """
         try:
-            # Create audio playback
-            self.audio_playback = AudioPlayback(
-                sample_rate=16000,
-                channels=1,
-                chunk_size=1024
-            )
+            self.use_virtual_mic = use_virtual_mic
             
-            if not self.audio_playback.start_playback():
-                logger.error("Failed to start audio playback")
-                return False
+            if use_virtual_mic:
+                # Try to create virtual microphone
+                self.virtual_mic = create_virtual_mic(sample_rate=16000)
+                if self.virtual_mic is None:
+                    logger.error("Virtual microphone not available. Install VB-Cable or similar.")
+                    return False
+                
+                if not self.virtual_mic.start():
+                    logger.error("Failed to start virtual microphone")
+                    return False
+                
+                logger.info("Using virtual microphone mode - Teams should detect this as a microphone")
+            else:
+                # Create audio playback to speakers
+                self.audio_playback = AudioPlayback(
+                    sample_rate=16000,
+                    channels=1,
+                    chunk_size=1024
+                )
+                
+                if not self.audio_playback.start_playback():
+                    logger.error("Failed to start audio playback")
+                    return False
             
             # Create WAV writer if recording
             if record:
@@ -138,6 +159,10 @@ class ReceiverApp:
         if self.audio_playback:
             self.audio_playback.stop_playback()
             self.audio_playback = None
+        
+        if self.virtual_mic:
+            self.virtual_mic.stop()
+            self.virtual_mic = None
         
         if self.wav_writer:
             self.wav_writer.close()

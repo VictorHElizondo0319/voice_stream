@@ -1,3 +1,5 @@
 pyaudio==0.2.14
-sounddevice==0.4.6
-numpy==1.24.3
+sounddevice==0.5.3
+numpy>=1.24.3
+sounddevice==0.5.3
+numpy>=1.24.3

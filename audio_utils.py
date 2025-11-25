@@ -30,6 +30,129 @@ except ImportError:
 logger = logging.getLogger(__name__)
 
 
+def list_audio_devices() -> list:
+    """
+    List all available audio output devices.
+    
+    Returns:
+        List of dictionaries with device info: {'index': int, 'name': str, 'channels': int}
+    """
+    devices = []
+    
+    if PYAUDIO_AVAILABLE:
+        try:
+            audio = pyaudio.PyAudio()
+            device_count = audio.get_device_count()
+            
+            for i in range(device_count):
+                try:
+                    info = audio.get_device_info_by_index(i)
+                    # Only include output devices
+                    if info['maxOutputChannels'] > 0:
+                        devices.append({
+                            'index': i,
+                            'name': info['name'],
+                            'channels': info['maxOutputChannels'],
+                            'default_sample_rate': int(info['defaultSampleRate'])
+                        })
+                except Exception as e:
+                    logger.debug(f"Error getting device {i} info: {e}")
+            
+            audio.terminate()
+        except Exception as e:
+            logger.error(f"Error listing PyAudio devices: {e}")
+    elif SOUNDDEVICE_AVAILABLE:
+        try:
+            device_list = sd.query_devices()
+            for i, device in enumerate(device_list):
+                if device['max_output_channels'] > 0:
+                    devices.append({
+                        'index': i,
+                        'name': device['name'],
+                        'channels': device['max_output_channels'],
+                        'default_sample_rate': int(device['default_samplerate'])
+                    })
+        except Exception as e:
+            logger.error(f"Error listing sounddevice devices: {e}")
+    
+    return devices
+
+
+def list_input_devices() -> list:
+    """
+    List all available audio input devices (microphones).
+    
+    Returns:
+        List of dictionaries with device info: {'index': int, 'name': str, 'channels': int, 'default_sample_rate': int}
+    """
+    devices = []
+    
+    if PYAUDIO_AVAILABLE:
+        try:
+            audio = pyaudio.PyAudio()
+            device_count = audio.get_device_count()
+            
+            for i in range(device_count):
+                try:
+                    info = audio.get_device_info_by_index(i)
+                    # Only include input devices
+                    if info['maxInputChannels'] > 0:
+                        devices.append({
+                            'index': i,
+                            'name': info['name'],
+                            'channels': info['maxInputChannels'],
+                            'default_sample_rate': int(info['defaultSampleRate'])
+                        })
+                except Exception as e:
+                    logger.debug(f"Error getting device {i} info: {e}")
+            
+            audio.terminate()
+        except Exception as e:
+            logger.error(f"Error listing PyAudio input devices: {e}")
+    elif SOUNDDEVICE_AVAILABLE:
+        try:
+            device_list = sd.query_devices()
+            for i, device in enumerate(device_list):
+                if device['max_input_channels'] > 0:
+                    devices.append({
+                        'index': i,
+                        'name': device['name'],
+                        'channels': device['max_input_channels'],
+                        'default_sample_rate': int(device['default_samplerate'])
+                    })
+        except Exception as e:
+            logger.error(f"Error listing sounddevice input devices: {e}")
+    
+    return devices
+
+
+def find_virtual_audio_device(device_name_keywords: list = None) -> Optional[int]:
+    """
+    Find a virtual audio device (like VB-Cable) by name keywords.
+    
+    Args:
+        device_name_keywords: List of keywords to search for in device name.
+                             Default: ['cable', 'virtual', 'vb-audio', 'scream']
+    
+    Returns:
+        Device index if found, None otherwise
+    """
+    if device_name_keywords is None:
+        device_name_keywords = ['cable', 'virtual', 'vb-audio', 'scream', 'blackhole']
+    
+    devices = list_audio_devices()
+    
+    for device in devices:
+        device_name_lower = device['name'].lower()
+        for keyword in device_name_keywords:
+            if keyword.lower() in device_name_lower:
+                logger.info(f"Found virtual audio device: {device['name']} (index: {device['index']})")
+                return device['index']
+    
+    logger.warning("No virtual audio device found. Install VB-Cable or similar virtual audio cable.")
+    return None
+
+
 class MicrophoneCapture:
     """Captures audio from the microphone in real-time."""
     
@@ -38,7 +161,8 @@ class MicrophoneCapture:
         sample_rate: int = 16000,
         channels: int = 1,
         chunk_size: int = 1024,
-        format_width: int = 2  # 16-bit = 2 bytes
+        format_width: int = 2,  # 16-bit = 2 bytes
+        input_device_index: Optional[int] = None
     ):
         """
         Initialize microphone capture.
@@ -48,11 +172,14 @@ class MicrophoneCapture:
             channels: Number of audio channels (default: 1 for mono)
             chunk_size: Number of frames per buffer (default: 1024)
             format_width: Bytes per sample (default: 2 for 16-bit)
+            input_device_index: Optional PyAudio device index for specific input device.
+                               None = default device.
         """
         self.sample_rate = sample_rate
         self.channels = channels
         self.chunk_size = chunk_size
         self.format_width = format_width
+        self.input_device_index = input_device_index
         self.is_recording = False
         self.audio_stream: Optional[object] = None
         self.audio = None
@@ -92,16 +219,28 @@ class MicrophoneCapture:
     def _start_pyaudio(self) -> bool:
         """Start capture using PyAudio."""
         try:
+            device_info = None
+            if self.input_device_index is not None:
+                try:
+                    device_info = self.audio.get_device_info_by_index(self.input_device_index)
+                    logger.info(f"Using input device: {device_info['name']}")
+                except Exception as e:
+                    logger.warning(f"Could not get device info for index {self.input_device_index}: {e}")
+                    logger.info("Falling back to default input device")
+                    self.input_device_index = None
+            
             self.audio_stream = self.audio.open(
                 format=pyaudio.paInt16,
                 channels=self.channels,
                 rate=self.sample_rate,
                 input=True,
+                input_device_index=self.input_device_index,
                 frames_per_buffer=self.chunk_size,
                 stream_callback=self._pyaudio_callback
             )
             self.audio_stream.start_stream()
-            logger.info(f"Started microphone capture: {self.sample_rate}Hz, {self.channels}ch, chunk={self.chunk_size}")
+            device_name = device_info['name'] if device_info else "default"
+            logger.info(f"Started microphone capture: {self.sample_rate}Hz, {self.channels}ch, chunk={self.chunk_size}, device={device_name}")
             return True
         except Exception as e:
             logger.error(f"Failed to start microphone capture: {e}")
@@ -118,11 +257,16 @@ class MicrophoneCapture:
         """Start capture using sounddevice."""
         def capture_loop():
             try:
+                device = self.input_device_index if self.input_device_index is not None else None
+                if device is not None:
+                    logger.info(f"Using sounddevice input device index: {device}")
+                
                 with sd.InputStream(
                     samplerate=self.sample_rate,
                     channels=self.channels,
                     blocksize=self.chunk_size,
-                    dtype='int16'
+                    dtype='int16',
+                    device=device
                 ) as stream:
                     while self.is_recording:
                         data, overflowed = stream.read(self.chunk_size)
@@ -175,7 +319,8 @@ class AudioPlayback:
         self,
         sample_rate: int = 16000,
         channels: int = 1,
-        chunk_size: int = 1024
+        chunk_size: int = 1024,
+        output_device_index: Optional[int] = None
     ):
         """
         Initialize audio playback.
@@ -184,10 +329,13 @@ class AudioPlayback:
             sample_rate: Sample rate in Hz (default: 16000)
             channels: Number of audio channels (default: 1 for mono)
             chunk_size: Number of frames per buffer (default: 1024)
+            output_device_index: Optional PyAudio device index for specific output device
+                                (e.g., virtual audio cable). None = default device.
         """
         self.sample_rate = sample_rate
         self.channels = channels
         self.chunk_size = chunk_size
+        self.output_device_index = output_device_index
         self.is_playing = False
         self.audio_stream: Optional[object] = None
         self.audio = None
@@ -224,16 +372,28 @@ class AudioPlayback:
     def _start_pyaudio(self) -> bool:
         """Start playback using PyAudio."""
         try:
+            device_info = None
+            if self.output_device_index is not None:
+                try:
+                    device_info = self.audio.get_device_info_by_index(self.output_device_index)
+                    logger.info(f"Using output device: {device_info['name']}")
+                except Exception as e:
+                    logger.warning(f"Could not get device info for index {self.output_device_index}: {e}")
+                    logger.info("Falling back to default output device")
+                    self.output_device_index = None
+            
             self.audio_stream = self.audio.open(
                 format=pyaudio.paInt16,
                 channels=self.channels,
                 rate=self.sample_rate,
                 output=True,
+                output_device_index=self.output_device_index,
                 frames_per_buffer=self.chunk_size,
                 stream_callback=self._pyaudio_callback
             )
             self.audio_stream.start_stream()
-            logger.info(f"Started audio playback: {self.sample_rate}Hz, {self.channels}ch, chunk={self.chunk_size}")
+            device_name = device_info['name'] if device_info else "default"
+            logger.info(f"Started audio playback: {self.sample_rate}Hz, {self.channels}ch, chunk={self.chunk_size}, device={device_name}")
             return True
         except Exception as e:
             logger.error(f"Failed to start audio playback: {e}")
@@ -255,11 +415,16 @@ class AudioPlayback:
         """Start playback using sounddevice."""
         def playback_loop():
             try:
+                device = self.output_device_index if self.output_device_index is not None else None
+                if device is not None:
+                    logger.info(f"Using sounddevice output device index: {device}")
+                
                 with sd.OutputStream(
                     samplerate=self.sample_rate,
                     channels=self.channels,
                     blocksize=self.chunk_size,
-                    dtype='int16'
+                    dtype='int16',
+                    device=device
                 ) as stream:
                     while self.is_playing:
                         with self._queue_lock:

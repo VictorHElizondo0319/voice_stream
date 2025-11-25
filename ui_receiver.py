@@ -21,14 +21,14 @@ class ReceiverUI:
     
     def __init__(
         self,
-        on_start: Callable[[int, bool], bool],
+        on_start: Callable[[int, bool, bool], bool],
         on_stop: Callable[[], None]
     ):
         """
         Initialize receiver UI.
         
         Args:
-            on_start: Callback function called when Start is clicked (port, record) -> bool
+            on_start: Callback function called when Start is clicked (port, record, use_virtual_mic) -> bool
             on_stop: Callback function called when Stop is clicked
         """
         self.on_start = on_start
@@ -38,7 +38,7 @@ class ReceiverUI:
         # Create main window
         self.root = tk.Tk()
         self.root.title("Voice Bridge - Receiver")
-        self.root.geometry("400x300")
+        self.root.geometry("400x350")
         self.root.resizable(False, False)
         
         # Configure style
@@ -67,8 +67,33 @@ class ReceiverUI:
         self.port_entry.pack(side=tk.LEFT, padx=5)
         self.port_entry.insert(0, "5000")  # Default port
         
+        # Output mode selection
+        mode_frame = tk.Frame(self.root, pady=10)
+        mode_frame.pack(fill=tk.X, padx=20)
+        
+        tk.Label(mode_frame, text="Output Mode:", width=15, anchor='w').pack(side=tk.LEFT)
+        
+        self.output_mode_var = tk.StringVar(value="speaker")
+        speaker_radio = tk.Radiobutton(
+            mode_frame,
+            text="Speaker Output (Teams picks up via mic)",
+            variable=self.output_mode_var,
+            value="speaker",
+            font=("Arial", 9)
+        )
+        speaker_radio.pack(anchor='w', padx=(0, 0))
+        
+        virtual_radio = tk.Radiobutton(
+            mode_frame,
+            text="Virtual Microphone (requires VB-Cable)",
+            variable=self.output_mode_var,
+            value="virtual",
+            font=("Arial", 9)
+        )
+        virtual_radio.pack(anchor='w', padx=(0, 0))
+        
         # Record checkbox
-        record_frame = tk.Frame(self.root, pady=10)
+        record_frame = tk.Frame(self.root, pady=5)
         record_frame.pack(fill=tk.X, padx=20)
         
         self.record_var = tk.BooleanVar()
@@ -129,20 +154,37 @@ class ReceiverUI:
         self.stats_label.pack()
         
         # Info label
-        info_label = tk.Label(
+        self.info_label = tk.Label(
             self.root,
-            text="Note: Audio will play through speakers.\nTeams will pick up the audio via microphone.",
+            text="",
             font=("Arial", 8),
             fg="blue",
             justify=tk.LEFT,
             pady=5
         )
-        info_label.pack()
+        self.info_label.pack()
+        
+        # Update info based on mode
+        self.output_mode_var.trace('w', self._on_mode_changed)
+        self._on_mode_changed()
+    
+    def _on_mode_changed(self, *args):
+        """Update info label when output mode changes."""
+        mode = self.output_mode_var.get()
+        if mode == "speaker":
+            self.info_label.config(
+                text="Note: Audio will play through speakers.\nTeams will pick up the audio via microphone."
+            )
+        else:
+            self.info_label.config(
+                text="Note: Requires VB-Cable or similar virtual audio device.\nTeams will detect it as a microphone input."
+            )
     
     def _on_start_clicked(self):
         """Handle Start button click."""
         port_str = self.port_entry.get().strip()
         record = self.record_var.get()
+        use_virtual_mic = (self.output_mode_var.get() == "virtual")
         
         # Validate port
         try:
@@ -154,7 +196,7 @@ class ReceiverUI:
             return
         
         # Call callback
-        success = self.on_start(port, record)
+        success = self.on_start(port, record, use_virtual_mic)
         
         if success:
             self.is_receiving = True
