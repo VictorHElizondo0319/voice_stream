@@ -11,9 +11,49 @@ Provides a simple interface for:
 import tkinter as tk
 from tkinter import ttk, messagebox
 import logging
+import socket
 from typing import Optional, Callable
 
 logger = logging.getLogger(__name__)
+
+
+def get_public_ip() -> str:
+    """
+    Get the public/internet IP address of this machine.
+    
+    Returns:
+        Public IP address as string, or "Unknown" if not found
+    """
+    import urllib.request
+    import urllib.error
+    
+    # Try multiple services in case one is down
+    services = [
+        "https://api.ipify.org",
+        "https://icanhazip.com",
+        "https://ifconfig.me/ip",
+        "https://checkip.amazonaws.com"
+    ]
+    
+    for service in services:
+        try:
+            with urllib.request.urlopen(service, timeout=3) as response:
+                ip = response.read().decode('utf-8').strip()
+                if ip and len(ip.split('.')) == 4:  # Basic IPv4 validation
+                    return ip
+        except Exception as e:
+            logger.debug(f"Failed to get IP from {service}: {e}")
+            continue
+    
+    # Fallback: try local IP if public IP fetch fails
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.connect(("8.8.8.8", 80))
+        ip = s.getsockname()[0]
+        s.close()
+        return f"{ip} (Local)"
+    except:
+        return "Unknown"
 
 
 class ReceiverUI:
@@ -49,6 +89,20 @@ class ReceiverUI:
     
     def _create_widgets(self):
         """Create and layout UI widgets."""
+        # Public IP address display at top
+        public_ip = get_public_ip()
+        ip_frame_top = tk.Frame(self.root, bg="#E3F2FD", relief=tk.RAISED, borderwidth=1)
+        ip_frame_top.pack(fill=tk.X, padx=5, pady=5)
+        
+        tk.Label(
+            ip_frame_top,
+            text=f"Your Internet IP Address: {public_ip}",
+            font=("Arial", 10, "bold"),
+            bg="#E3F2FD",
+            fg="#1976D2",
+            pady=5
+        ).pack()
+        
         # Title
         title_label = tk.Label(
             self.root,
@@ -269,7 +323,17 @@ class ReceiverUI:
     
     def update_audio_level(self, level: float):
         """
-        Update audio level meter.
+        Update audio level meter (thread-safe).
+        
+        Args:
+            level: Audio level between 0.0 and 1.0
+        """
+        # Use root.after to ensure UI updates happen on main thread
+        self.root.after(0, self._update_audio_level_ui, level)
+    
+    def _update_audio_level_ui(self, level: float):
+        """
+        Internal method to update audio level meter UI (runs on main thread).
         
         Args:
             level: Audio level between 0.0 and 1.0
