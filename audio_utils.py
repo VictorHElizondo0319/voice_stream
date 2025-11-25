@@ -53,11 +53,21 @@ def calculate_audio_level(audio_data: bytes, sample_width: int = 2) -> float:
             audio_array = np.frombuffer(audio_data, dtype=f'int{sample_width * 8}')
         
         # Calculate RMS (Root Mean Square) level
-        rms = np.sqrt(np.mean(audio_array.astype(np.float32) ** 2))
+        if len(audio_array) == 0:
+            return 0.0
+        
+        # Convert to float and calculate RMS
+        audio_float = audio_array.astype(np.float32)
+        rms = np.sqrt(np.mean(audio_float ** 2))
         
         # Normalize to 0-1 range (16-bit max is 32768)
-        max_level = 32768.0
+        # Use a more sensitive scale - divide by max/2 for better visibility
+        max_level = 16384.0  # Half of 32768 for better sensitivity
         level = min(rms / max_level, 1.0)
+        
+        # Apply a slight boost for better visibility of low levels
+        # Use square root to make lower levels more visible
+        level = np.sqrt(level)
         
         return float(level)
     except Exception as e:
