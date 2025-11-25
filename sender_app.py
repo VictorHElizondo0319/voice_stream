@@ -11,7 +11,7 @@ import threading
 import time
 from typing import Optional
 
-from audio_utils import MicrophoneCapture
+from audio_utils import MicrophoneCapture, calculate_audio_level
 from network_utils import AudioSender
 from ui_sender import SenderUI
 
@@ -48,6 +48,11 @@ class SenderApp:
         """
         if self.audio_sender:
             self.audio_sender.send_audio(audio_data)
+        
+        # Update audio level meter
+        if self.ui:
+            level = calculate_audio_level(audio_data)
+            self.ui.update_audio_level(level)
     
     def _start_streaming(self, ip: str, port: int, mic_device_index: Optional[int] = None) -> bool:
         """

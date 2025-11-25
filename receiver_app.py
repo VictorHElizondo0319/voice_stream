@@ -12,7 +12,7 @@ import time
 from datetime import datetime
 from typing import Optional
 
-from audio_utils import AudioPlayback, WAVWriter
+from audio_utils import AudioPlayback, WAVWriter, calculate_audio_level
 from network_utils import AudioReceiver
 from ui_receiver import ReceiverUI
 from virtual_mic_output import VirtualMicrophone, create_virtual_mic
@@ -61,6 +61,11 @@ class ReceiverApp:
         # Write to WAV file if recording
         if self.is_recording and self.wav_writer:
             self.wav_writer.write(audio_data)
+        
+        # Update audio level meter
+        if self.ui:
+            level = calculate_audio_level(audio_data)
+            self.ui.update_audio_level(level)
     
     def _start_receiving(self, port: int, record: bool, use_virtual_mic: bool = False) -> bool:
         """

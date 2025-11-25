@@ -30,6 +30,41 @@ except ImportError:
 logger = logging.getLogger(__name__)
 
 
+def calculate_audio_level(audio_data: bytes, sample_width: int = 2) -> float:
+    """
+    Calculate audio level (RMS) from raw audio bytes.
+    
+    Args:
+        audio_data: Raw audio bytes (16-bit PCM)
+        sample_width: Bytes per sample (default: 2 for 16-bit)
+    
+    Returns:
+        Audio level as a float between 0.0 and 1.0
+    """
+    if not audio_data or len(audio_data) == 0:
+        return 0.0
+    
+    try:
+        # Convert bytes to numpy array
+        if sample_width == 2:
+            audio_array = np.frombuffer(audio_data, dtype=np.int16)
+        else:
+            # For other sample widths, convert appropriately
+            audio_array = np.frombuffer(audio_data, dtype=f'int{sample_width * 8}')
+        
+        # Calculate RMS (Root Mean Square) level
+        rms = np.sqrt(np.mean(audio_array.astype(np.float32) ** 2))
+        
+        # Normalize to 0-1 range (16-bit max is 32768)
+        max_level = 32768.0
+        level = min(rms / max_level, 1.0)
+        
+        return float(level)
+    except Exception as e:
+        logger.debug(f"Error calculating audio level: {e}")
+        return 0.0
+
+
 def list_audio_devices() -> list:
     """
     List all available audio output devices.

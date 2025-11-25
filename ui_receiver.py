@@ -38,7 +38,7 @@ class ReceiverUI:
         # Create main window
         self.root = tk.Tk()
         self.root.title("Voice Bridge - Receiver")
-        self.root.geometry("400x350")
+        self.root.geometry("400x420")
         self.root.resizable(False, False)
         
         # Configure style
@@ -153,6 +153,35 @@ class ReceiverUI:
         )
         self.stats_label.pack()
         
+        # Audio level meter frame
+        level_frame = tk.Frame(self.root, pady=10)
+        level_frame.pack()
+        
+        tk.Label(
+            level_frame,
+            text="Received Audio Level:",
+            font=("Arial", 9),
+            fg="gray"
+        ).pack(anchor='w')
+        
+        # Create level meter (dots)
+        self.level_meter_frame = tk.Frame(level_frame)
+        self.level_meter_frame.pack(fill=tk.X, pady=5)
+        
+        self.level_dots = []
+        num_dots = 20
+        for i in range(num_dots):
+            dot = tk.Label(
+                self.level_meter_frame,
+                text="●",
+                font=("Arial", 8),
+                fg="gray"
+            )
+            dot.pack(side=tk.LEFT, padx=1)
+            self.level_dots.append(dot)
+        
+        self.current_level = 0.0
+        
         # Info label
         self.info_label = tk.Label(
             self.root,
@@ -237,6 +266,29 @@ class ReceiverUI:
             text: Statistics text
         """
         self.stats_label.config(text=text)
+    
+    def update_audio_level(self, level: float):
+        """
+        Update audio level meter.
+        
+        Args:
+            level: Audio level between 0.0 and 1.0
+        """
+        self.current_level = level
+        num_active = int(level * len(self.level_dots))
+        
+        for i, dot in enumerate(self.level_dots):
+            if i < num_active:
+                # Color gradient: green -> yellow -> red
+                if i < len(self.level_dots) * 0.6:
+                    color = "#4CAF50"  # Green
+                elif i < len(self.level_dots) * 0.85:
+                    color = "#FFC107"  # Yellow/Orange
+                else:
+                    color = "#F44336"  # Red
+                dot.config(fg=color)
+            else:
+                dot.config(fg="gray")
     
     def run(self):
         """Start the UI main loop."""
